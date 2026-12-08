@@ -135,7 +135,7 @@
 | 本汇报 | `REPORT.md` |
 | 评测结果汇总(含 100 题逐题明细表) | `评测结果汇总.md` |
 | 实习生手册 / 轨迹案例精讲 / 云文档版 | `docs/` |
-| 逐题报告+完整轨迹+用量(9 个实验 tag,934 份轨迹) | `reports/<tag>/<ts>_<task>/` |
+| 逐题报告+完整轨迹+用量(9 个实验 tag,448 份轨迹 / 485 份报告) | `reports/<tag>/<ts>_<task>/` |
 | 批跑进度与汇总 | `reports/<tag>/{summary.json, progress.jsonl}` |
 | 题目定义(100 主榜 + 23 SYN)+ GT 曲线 | `artifact/questions/`、`synth-tasks/` |
 | 判分/审计/solver 代码(冻结版) | `artifact/{harness,solvers,schema,analysis,results}/` |

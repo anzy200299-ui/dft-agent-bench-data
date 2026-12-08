@@ -24,7 +24,8 @@ reports/<tag>/<timestamp>_<task_id>/
 ├── report.json      # 分数、逐字段分、审计 flag、提取字段、agent notes
 ├── usage.json       # input/output tokens、LLM 轮数、LLM 墙钟(部分 run)
 ├── transcript.json  # LLM 逐轮完整轨迹(text + tool_use + usage)
-└── bash.log         # 每条 shell 命令与输出(带时间戳)
+├── bash.log         # 每条 shell 命令与输出(带时间戳)
+└── solver_stderr.log # solver 崩溃时的 stderr(仅失败 run,崩溃根因诊断用)
 reports/<tag>/summary.json / progress.jsonl   # 批跑汇总与逐题进度
 ```
 
