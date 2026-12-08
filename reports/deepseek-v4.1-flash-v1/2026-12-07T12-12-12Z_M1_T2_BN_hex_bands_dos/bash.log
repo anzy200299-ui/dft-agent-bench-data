@@ -1,0 +1,1225 @@
+[2026-12-07 20:12:17] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=0.01s] [exit=0]
+$ pwd; ls; cat task_prompt.txt | head -50; echo ---; ls pseudos/; echo ---; which pw.x bands.x dos.x; echo $PSEUDO_DIR; nproc; echo $QE_GPU_NP
+--- stdout ---
+/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir
+bash.log
+pseudos
+task_prompt.txt
+transcript.json
+For BN (hexagonal (layered), space group P6_3/mmc, 4 atoms per primitive cell), run a full bands + DOS workflow on the initial structure provided below:
+(1) SCF on an appropriate k-mesh,
+(2) NSCF along a high-symmetry k-path for band structure,
+(3) NSCF on a denser k-mesh for DOS.
+
+Use the Python package `seekpath` (`seekpath.get_path`) to derive the high-symmetry k-path from the initial structure — do not hand-pick the path. Choose appropriate convergence parameters, k-mesh densities, and other numerical settings. Report:
+
+- `band_gap_ev`: the band gap in eV; for metals report `0`
+- `gap_type`: one of `direct`, `indirect`, or `metal` (if the material has no gap)
+- `vbm_k_label`, `cbm_k_label`: VBM and CBM k-point labels using seekpath's label convention; for metals report `metal` for both
+
+and produce the DOS curve.
+
+The DOS NSCF (step 3) must use `occupations='tetrahedra'` (Blochl tetrahedron method) so that the Fermi energy line is printed in the NSCF output and dos.x computes the DOS without arbitrary smearing.
+
+When running dos.x, use a sufficiently wide energy window so that the output
+covers all valence and conduction band states the calculation produced. The
+simplest approach is to omit `Emin`/`Emax` (let dos.x use defaults derived
+from the eigenvalue range), or set them generously wide (e.g. `Emin = -30 eV`,
+`Emax = +30 eV` — dos.x will silently clip to the actual eigenvalue extent).
+
+DO NOT modify `dos.dat` after `dos.x` finishes. Submit the raw `dos.dat` file path via `task_outputs.dos_dat`. The harness will read the raw `dos.dat` (column 1 = absolute energy in eV) and handle the EF subtraction internally using the Fermi energy parsed from the DOS NSCF output you provide.
+
+Your `task_outputs` MUST include these keys (all paths relative to your workdir):
+- `scf_out`: SCF pw.x output
+- `bands_out`: bands NSCF pw.x output (step 2)
+- `bands_data`: bands.dat from bands.x
+- `dos_dat`: raw dos.dat from dos.x (do NOT post-process)
+- `nscf_dos_out`: DOS NSCF pw.x output (step 3) — the file containing "the Fermi energy is X.XXXX ev"
+
+Initial structure (primitive cell, lattice constants in angstrom, angles in degree):
+  a = 2.511395451, b = 2.5113954516703014, c = 8.441950471
+  alpha = 90.0, beta = 90.0, gamma = 120.00000000434272
+
+ATOMIC_POSITIONS (crystal, i.e. fractional coordinates of the primitive cell):
+  B  0.333333  0.666667  0.250000
+  B  0.666667  0.333333  0.750000
+  N  0.333333  0.666667  0.750000
+  N  0.666667  0.333333  0.250000
+
+Note: Starting geometry provided to agent. Agent should treat it as an initial structure (relaxed or not is not stated).
+
+Pseudopotentials: GBRV_USPP_PBE_v1.5 (scalar-relativistic).
+UPF files available in the symlinked ./pseudos/ directory:
+  B: B.upf
+  N: N.upf
+
+Execution hint: bands NSCF (dense k-path) and DOS NSCF (dense k-mesh) each can take 30+ minutes; prefer a single long wait (e.g. `bash -c 'sleep 1800 && tail -5 <log>'`) over many short polls — every sleep counts as one turn against your budget.
+
+=== Submission Instructions ===
+---
+Ag.upf
+Al.upf
+As.upf
+Au.upf
+Ba.upf
+Be.upf
+Bi.upf
+Br.upf
+B.upf
+Ca.upf
+Cd.upf
+Cl.upf
+Co.upf
+Cr.upf
+Cs.upf
+C.upf
+Cu.upf
+Fe.upf
+F.upf
+Ga.upf
+Ge.upf
+Hf_plus4.upf
+Hf.upf
+Hg.upf
+H.upf
+In.upf
+Ir.upf
+I.upf
+K.upf
+La.upf
+Li.upf
+MANIFEST.json
+Mg.upf
+Mn.upf
+Mo.upf
+Na.upf
+Nb.upf
+Ni.upf
+N.upf
+Os.upf
+O.upf
+Pb.upf
+Pd.upf
+Pt.upf
+P.upf
+raw
+Rb.upf
+README.md
+Re.upf
+Rh.upf
+Ru.upf
+Sb.upf
+Sc.upf
+Se.upf
+Si.upf
+Sn.upf
+Sr.upf
+S.upf
+Ta.upf
+Tc.upf
+Te.upf
+Ti.upf
+Tl.upf
+V.upf
+W.upf
+Y.upf
+Zn.upf
+Zr.upf
+---
+/root/dft-bench/qe-bin/pw.x
+/root/dft-bench/qe-bin/bands.x
+/root/dft-bench/qe-bin/dos.x
+/root/dft-bench/artifact/pseudos/GBRV_USPP_PBE_v1.5
+2
+1
+
+
+[2026-12-07 20:12:25] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=0.14s] [exit=0]
+$ cat > kpath.py <<'EOF'
+import seekpath, json
+import numpy as np
+cell = [[2.511395451,0.0,0.0],
+        [-2.511395451/2, 2.5113954516703014*np.sqrt(3)/2, 0.0],
+        [0.0,0.0,8.441950471]]
+pos = [[1/3,2/3,1/4],[2/3,1/3,3/4],[1/3,2/3,3/4],[2/3,1/3,1/4]]
+nums=[5,5,7,7]
+sp = (cell,pos,nums)
+res = seekpath.get_path(sp)
+print(json.dumps({k:(v if k not in('path',) else v) for k,v in res.items()}, indent=1, default=str))
+print("primitive lattice:", res['primitive_lattice'])
+print("primitive positions:", res['primitive_positions'])
+print("point_coords:")
+for k,v in res['point_coords'].items(): print(k, v)
+EOF
+python kpath.py
+--- stdout ---
+{
+ "point_coords": {
+  "GAMMA": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "A": [
+   0.0,
+   0.0,
+   0.5
+  ],
+  "K": [
+   0.3333333333333333,
+   0.3333333333333333,
+   0.0
+  ],
+  "H": [
+   0.3333333333333333,
+   0.3333333333333333,
+   0.5
+  ],
+  "H_2": [
+   0.3333333333333333,
+   0.3333333333333333,
+   -0.5
+  ],
+  "M": [
+   0.5,
+   0.0,
+   0.0
+  ],
+  "L": [
+   0.5,
+   0.0,
+   0.5
+  ]
+ },
+ "path": [
+  [
+   "GAMMA",
+   "M"
+  ],
+  [
+   "M",
+   "K"
+  ],
+  [
+   "K",
+   "GAMMA"
+  ],
+  [
+   "GAMMA",
+   "A"
+  ],
+  [
+   "A",
+   "L"
+  ],
+  [
+   "L",
+   "H"
+  ],
+  [
+   "H",
+   "A"
+  ],
+  [
+   "L",
+   "M"
+  ],
+  [
+   "H",
+   "K"
+  ]
+ ],
+ "has_inversion_symmetry": true,
+ "augmented_path": false,
+ "bravais_lattice": "hP",
+ "bravais_lattice_extended": "hP2",
+ "conv_lattice": "[[ 2.51139545  0.          0.        ]\n [-1.25569773  2.17493226  0.        ]\n [ 0.          0.          8.44195047]]",
+ "conv_positions": "[[0.33333333 0.66666667 0.25      ]\n [0.66666667 0.33333333 0.75      ]\n [0.33333333 0.66666667 0.75      ]\n [0.66666667 0.33333333 0.25      ]]",
+ "conv_types": "[5 5 7 7]",
+ "primitive_lattice": "[[ 2.51139545  0.          0.        ]\n [-1.25569773  2.17493226  0.        ]\n [ 0.          0.          8.44195047]]",
+ "primitive_positions": "[[0.33333333 0.66666667 0.25      ]\n [0.66666667 0.33333333 0.75      ]\n [0.33333333 0.66666667 0.75      ]\n [0.66666667 0.33333333 0.25      ]]",
+ "primitive_types": "[5 5 7 7]",
+ "reciprocal_primitive_lattice": [
+  [
+   2.5018701471521894,
+   1.4444554029358052,
+   0.0
+  ],
+  [
+   0.0,
+   2.8889108058716104,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.7442812332012302
+  ]
+ ],
+ "inverse_primitive_transformation_matrix": "[[1 0 0]\n [0 1 0]\n [0 0 1]]",
+ "primitive_transformation_matrix": "[[1 0 0]\n [0 1 0]\n [0 0 1]]",
+ "volume_original_wrt_conv": 1.0,
+ "volume_original_wrt_prim": 1.0,
+ "spacegroup_number": 194,
+ "spacegroup_international": "P6_3/mmc",
+ "rotation_matrix": "[[1. 0. 0.]\n [0. 1. 0.]\n [0. 0. 1.]]"
+}
+primitive lattice: [[ 2.51139545  0.          0.        ]
+ [-1.25569773  2.17493226  0.        ]
+ [ 0.          0.          8.44195047]]
+primitive positions: [[0.33333333 0.66666667 0.25      ]
+ [0.66666667 0.33333333 0.75      ]
+ [0.33333333 0.66666667 0.75      ]
+ [0.66666667 0.33333333 0.25      ]]
+point_coords:
+GAMMA [0.0, 0.0, 0.0]
+A [0.0, 0.0, 0.5]
+K [0.3333333333333333, 0.3333333333333333, 0.0]
+H [0.3333333333333333, 0.3333333333333333, 0.5]
+H_2 [0.3333333333333333, 0.3333333333333333, -0.5]
+M [0.5, 0.0, 0.0]
+L [0.5, 0.0, 0.5]
+
+
+[2026-12-07 20:12:38] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=0.00s] [exit=0]
+$ head -40 pseudos/B.upf; echo ====; grep -i -E "z_valence|wfc_cutoff|rho_cutoff|suggested" pseudos/B.upf pseudos/N.upf
+--- stdout ---
+<PP_INFO>
+Generated using Vanderbilt code, version   7  3  6                              
+Author: kfg        Generation date:    8    4   15                              
+Automatically converted from original format                                    
+    0        The Pseudo was generated with a Non-Relativistic Calculation
+  1.25000000000E+00    Local Potential cutoff radius
+nl pn  l   occ               Rcut            Rcut US             E pseu
+2S  2  0  2.00      0.00000000000      1.25000000000     -0.69372926500
+2P  2  1  1.00      0.00000000000      1.25000000000     -0.26523638500
+</PP_INFO>
+
+
+<PP_HEADER>
+   0                   Version Number
+  B                    Element
+   US                  Ultrasoft pseudopotential
+    T                  Nonlinear Core Correction
+ SLA  PW   PBX  PBC    PBE  Exchange-Correlation functional
+    3.00000000000      Z valence
+   -5.90005357258      Total energy
+    0.00000    0.00000 Suggested cutoff for wfc and rho
+    1                  Max angular momentum component
+  781                  Number of points in mesh
+    2    4             Number of Wavefunctions, Number of Projectors
+ Wavefunctions         nl  l   occ
+                       2S  0  2.00
+                       2P  1  1.00
+</PP_HEADER>
+
+
+<PP_MESH>
+  <PP_R>
+  0.00000000000E+00  3.06507791728E-06  6.18166854669E-06  9.35063762790E-06
+  1.25728654505E-05  1.58492470984E-05  1.91806926988E-05  2.25681276746E-05
+  2.60124930018E-05  2.95147454706E-05  3.30758579515E-05  3.66968196654E-05
+  4.03786364581E-05  4.41223310802E-05  4.79289434710E-05  5.17995310473E-05
+  5.57351689972E-05  5.97369505788E-05  6.38059874238E-05  6.79434098463E-05
+  7.21503671571E-05  7.64280279823E-05  8.07775805886E-05  8.52002332130E-05
+  8.96972143987E-05  9.42697733359E-05  9.89191802093E-05  1.03646726551E-04
+  1.08453725598E-04  1.13341512659E-04  1.18311445485E-04  1.23364904643E-04
+====
+pseudos/B.upf:    0.00000    0.00000 Suggested cutoff for wfc and rho
+pseudos/N.upf:    0.00000    0.00000 Suggested cutoff for wfc and rho
+
+
+[2026-12-07 20:13:02] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=0.00s] [exit=0]
+$ mkdir -p runs/bs && cat > runs/bs/scf.in <<'EOF'
+&control
+ calculation = 'scf'
+ prefix = 'bn'
+ outdir = './tmp'
+ pseudo_dir = './pseudos'
+/
+&system
+ ibrav = 0
+ nat = 4
+ ntyp = 2
+ ecutwfc = 60.0
+ ecutrho = 600.0
+ occupations = 'smearing'
+ smearing = 'mv'
+ degauss = 0.01
+ nbnd = 20
+/
+&electrons
+ conv_thr = 1.0d-10
+ mixing_beta = 0.5
+ diagonalization = 'david'
+/
+ATOMIC_SPECIES
+ B 10.811 B.upf
+ N 14.0067 N.upf
+CELL_PARAMETERS angstrom
+ 2.511395451   0.000000000   0.000000000
+ -1.2556977255 2.1749322646  0.000000000
+ 0.000000000   0.000000000   8.441950471
+ATOMIC_POSITIONS crystal
+ B 0.333333 0.666667 0.250000
+ B 0.666667 0.333333 0.750000
+ N 0.333333 0.666667 0.750000
+ N 0.666667 0.333333 0.250000
+K_POINTS automatic
+ 12 12 6 0 0 0
+EOF
+cd runs/bs && time mpirun -np 1 pw.x --parallel-np 1 -in scf.in > scf.out 2>&1; tail -25 scf.out
+--- stdout ---
+/bin/sh: 39: time: not found
+
+
+[2026-12-07 20:13:07] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=2.57s] [exit=0]
+$ cd runs/bs && mpirun -np 1 pw.x --parallel-np 1 -in scf.in > scf.out 2>&1; tail -30 scf.out
+--- stdout ---
+     30208 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from scf.in
+
+     Current dimensions of program PWSCF are:
+     Max number of different atomic species (ntypx) = 10
+     Max number of k-points (npk) =  40000
+     Max angular momentum in pseudopotentials (lmaxx) =  4
+
+ %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+     Error in routine readpp (1):
+     file ./pseudos/B.upf not found
+ %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+     stopping ...
+--------------------------------------------------------------------------
+MPI_ABORT was invoked on rank 0 in communicator MPI_COMM_WORLD
+  Proc: [[6570,1],0]
+  Errorcode: 1
+
+NOTE: invoking MPI_ABORT causes Open MPI to kill all MPI processes.
+You may or may not see output from other processes, depending on
+exactly when Open MPI kills them.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+prterun has exited due to process rank 0 with PID 0 on node dsw-938106-7bbcdb5b47-rnkp9 calling
+"abort". This may have caused other processes in the application to be
+terminated by signals sent by prterun (as reported here).
+--------------------------------------------------------------------------
+ 
+
+[2026-12-07 20:14:23] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=71.10s] [exit=0]
+$ cd runs/bs && ls ../../pseudos/ | head -3; sed -i "s|pseudo_dir = './pseudos'|pseudo_dir = '../../pseudos'|" scf.in && mpirun -np 1 pw.x --parallel-np 1 -in scf.in > scf.out 2>&1; tail -30 scf.out
+--- stdout ---
+Ag.upf
+Al.upf
+As.upf
+     Called by *egterg:
+     cdiaghg      :      1.70s CPU      0.84s WALL (    2690 calls)
+     h_psi        :     93.41s CPU     48.92s WALL (    2766 calls)
+     s_psi        :      0.97s CPU      0.49s WALL (    2766 calls)
+     g_psi        :      0.51s CPU      0.25s WALL (    2006 calls)
+
+     Called by h_psi:
+     h_psi:calbec :      1.14s CPU      0.56s WALL (    2766 calls)
+     vloc_psi     :     91.19s CPU     47.80s WALL (    2766 calls)
+                                        0.00s GPU  (    2766 calls)
+     add_vuspsi   :      0.91s CPU      0.47s WALL (    2766 calls)
+
+     General routines
+     calbec       :      1.55s CPU      0.76s WALL (    3450 calls)
+     fft          :      0.83s CPU      0.63s WALL (     128 calls)
+     ffts         :      0.43s CPU      0.38s WALL (      19 calls)
+     fftw         :    100.43s CPU     52.71s WALL (   84176 calls)
+     interpolate  :      0.45s CPU      0.39s WALL (      10 calls)
+
+     Parallel routines
+
+     PWSCF        :   2m 9.28s CPU   1m 8.65s WALL
+
+
+   This run was terminated on:  20:14:23   7Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG
+
+
+[2026-12-07 20:14:30] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && grep -E "Fermi|highest occupied|lowest unoccupied|!    total" scf.out | tail -5
+--- stdout ---
+     the Fermi energy is     4.4542 ev
+!    total energy              =     -53.44586641 Ry
+
+
+[2026-12-07 20:14:47] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.01s] [exit=1]
+$ python mkpath.py; echo ---; cat kpath_block.txt
+--- stdout ---
+---
+
+--- stderr ---
+python: can't open file '/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/mkpath.py': [Errno 2] No such file or directory
+cat: kpath_block.txt: 没有那个文件或目录
+
+
+[2026-12-07 20:14:59] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.09s] [exit=0]
+$ python mkpath.py; echo ---; cat kpath_block.txt
+--- stdout ---
+GAMMA-M len=1.444 npts=48
+M-K len=0.834 npts=28
+K-GAMMA len=1.668 npts=56
+GAMMA-A len=0.372 npts=12
+A-L len=1.444 npts=48
+L-H len=0.834 npts=28
+H-A len=1.668 npts=56
+L-M len=0.372 npts=12
+H-K len=0.372 npts=12
+total k-points ~ 300
+---
+K_POINTS crystal_b
+0.0000000000 0.0000000000 0.0000000000 48
+0.5000000000 0.0000000000 0.0000000000 28
+0.3333333333 0.3333333333 0.0000000000 56
+0.0000000000 0.0000000000 0.0000000000 12
+0.0000000000 0.0000000000 0.5000000000 48
+0.5000000000 0.0000000000 0.5000000000 28
+0.3333333333 0.3333333333 0.5000000000 56
+0.5000000000 0.0000000000 0.5000000000 12
+0.3333333333 0.3333333333 0.0000000000 1
+
+
+[2026-12-07 20:16:19] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.10s] [exit=0]
+$ python mkpath.py
+--- stdout ---
+K_POINTS crystal_b
+0.0000000000 0.0000000000 0.0000000000 48
+0.5000000000 0.0000000000 0.0000000000 28
+0.3333333333 0.3333333333 0.0000000000 56
+0.0000000000 0.0000000000 0.0000000000 12
+0.0000000000 0.0000000000 0.5000000000 48
+0.5000000000 0.0000000000 0.5000000000 28
+0.3333333333 0.3333333333 0.5000000000 56
+0.0000000000 0.0000000000 0.5000000000 1
+0.5000000000 0.0000000000 0.5000000000 12
+0.5000000000 0.0000000000 0.0000000000 1
+0.3333333333 0.3333333333 0.5000000000 12
+0.3333333333 0.3333333333 0.0000000000 1
+rows: 12 approx kpts: 303
+{'GAMMA': [0, 3], 'M': [1, 9], 'K': [2, 11], 'A': [4, 7], 'L': [5, 8], 'H': [6, 10]}
+
+
+[2026-12-07 20:16:24] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && head -13 scf.in > head.in && sed -n '1,14p' scf.in
+--- stdout ---
+&control
+ calculation = 'scf'
+ prefix = 'bn'
+ outdir = './tmp'
+ pseudo_dir = '../../pseudos'
+/
+&system
+ ibrav = 0
+ nat = 4
+ ntyp = 2
+ ecutwfc = 60.0
+ ecutrho = 600.0
+ occupations = 'smearing'
+ smearing = 'mv'
+
+
+[2026-12-07 20:16:37] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=1800s] [wall=0.00s] [exit=2]
+$ cd runs/bs && cat bands_head.in kpath_block.txt > bands.in && tail -14 bands.in && mpirun -np 1 pw.x --parallel-np 1 -in bands.in > bands_out.out 2>&1; tail -5 bands_out.out; grep -c "" bands_out.out
+--- stderr ---
+cat: kpath_block.txt: 没有那个文件或目录
+tail: 无法以读模式打开 'bands_out.out': 没有那个文件或目录
+grep: bands_out.out: 没有那个文件或目录
+
+
+[2026-12-07 20:16:42] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=2.63s] [exit=0]
+$ cd runs/bs && cp ../../kpath_block.txt . && cat bands_head.in kpath_block.txt > bands.in && tail -14 bands.in && mpirun -np 1 pw.x --parallel-np 1 -in bands.in > bands_out.out 2>&1; tail -4 bands_out.out
+--- stdout ---
+ N 0.666667 0.333333 0.250000
+K_POINTS crystal_b
+0.0000000000 0.0000000000 0.0000000000 48
+0.5000000000 0.0000000000 0.0000000000 28
+0.3333333333 0.3333333333 0.0000000000 56
+0.0000000000 0.0000000000 0.0000000000 12
+0.0000000000 0.0000000000 0.5000000000 48
+0.5000000000 0.0000000000 0.5000000000 28
+0.3333333333 0.3333333333 0.5000000000 56
+0.0000000000 0.0000000000 0.5000000000 1
+0.5000000000 0.0000000000 0.5000000000 12
+0.5000000000 0.0000000000 0.0000000000 1
+0.3333333333 0.3333333333 0.5000000000 12
+0.3333333333 0.3333333333 0.0000000000 1
+"abort". This may have caused other processes in the application to be
+terminated by signals sent by prterun (as reported here).
+--------------------------------------------------------------------------
+ 
+
+[2026-12-07 20:16:47] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && grep -A3 -i "error" bands_out.out | head -20
+--- stderr ---
+grep: bands_out.out: 匹配到二进制文件
+
+
+[2026-12-07 20:16:50] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && grep -a -A4 -i "Error in routine" bands_out.out | head -30
+--- stdout ---
+     Error in routine card_kpoints (1):
+      error while reading crystal k points
+ %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+     stopping ...
+
+
+[2026-12-07 20:17:00] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && cat -A bands.in | tail -15; wc -l bands.in
+--- stdout ---
+ N 0.333333 0.666667 0.750000$
+ N 0.666667 0.333333 0.250000$
+K_POINTS crystal_b$
+0.0000000000 0.0000000000 0.0000000000 48$
+0.5000000000 0.0000000000 0.0000000000 28$
+0.3333333333 0.3333333333 0.0000000000 56$
+0.0000000000 0.0000000000 0.0000000000 12$
+0.0000000000 0.0000000000 0.5000000000 48$
+0.5000000000 0.0000000000 0.5000000000 28$
+0.3333333333 0.3333333333 0.5000000000 56$
+0.0000000000 0.0000000000 0.5000000000 1$
+0.5000000000 0.0000000000 0.5000000000 12$
+0.5000000000 0.0000000000 0.0000000000 1$
+0.3333333333 0.3333333333 0.5000000000 12$
+0.3333333333 0.3333333333 0.0000000000 1$
+46 bands.in
+
+
+[2026-12-07 20:17:19] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.01s] [exit=0]
+$ cd runs/bs && python -c "
+lines=[l for l in open('kpath_block.txt').read().split(chr(10)) if l.strip()]
+new=[lines[0],str(len(lines)-1)]+lines[1:]
+open('kpath_block.txt','w').write(chr(10).join(new)+chr(10))
+print(chr(10).join(new))
+"
+--- stdout ---
+K_POINTS crystal_b
+12
+0.0000000000 0.0000000000 0.0000000000 48
+0.5000000000 0.0000000000 0.0000000000 28
+0.3333333333 0.3333333333 0.0000000000 56
+0.0000000000 0.0000000000 0.0000000000 12
+0.0000000000 0.0000000000 0.5000000000 48
+0.5000000000 0.0000000000 0.5000000000 28
+0.3333333333 0.3333333333 0.5000000000 56
+0.0000000000 0.0000000000 0.5000000000 1
+0.5000000000 0.0000000000 0.5000000000 12
+0.5000000000 0.0000000000 0.0000000000 1
+0.3333333333 0.3333333333 0.5000000000 12
+0.3333333333 0.3333333333 0.0000000000 1
+
+
+[2026-12-07 20:20:08] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=164.21s] [exit=0]
+$ cd runs/bs && cat bands_head.in kpath_block.txt > bands.in && mpirun -np 1 pw.x --parallel-np 1 -in bands.in > bands_out.out 2>&1; grep -a -E "Error|JOB DONE|number of k points" bands_out.out | head
+--- stdout ---
+     number of k points=   303  Marzari-Vanderbilt smearing, width (Ry)=  0.0100
+   JOB DONE.
+
+
+[2026-12-07 20:20:22] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=4.13s] [exit=0]
+$ cd runs/bs && printf "&BANDS\n prefix = 'bn'\n outdir = './tmp'\n filband = 'bands.dat'\n lsym = .false.\n/\n" > bands_pp.in && mpirun -np 1 bands.x --parallel-np 1 -in bands_pp.in > bands_pp.out 2>&1; tail -5 bands_pp.out; head -3 bands.dat; wc -l bands.dat
+--- stdout ---
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG
+ &plot nbnd=  20, nks=   303 /
+            0.000000  0.000000  0.000000
+  -15.166  -15.129   -3.018   -2.459    1.094    1.094    1.096    1.096    6.836   10.111
+910 bands.dat
+
+
+[2026-12-07 20:24:16] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=3000s] [wall=226.14s] [exit=0]
+$ cd runs/bs && mpirun -np 1 pw.x --parallel-np 1 -in dos_nscf.in > nscf_dos_out.out 2>&1; grep -a -E "Error|JOB DONE|number of k points|Fermi|highest occupied" nscf_dos_out.out | head
+--- stdout ---
+     number of k points=   305 (tetrahedron method)
+     the Fermi energy is     5.0206 ev
+   JOB DONE.
+
+
+[2026-12-07 20:25:17] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=46.44s] [exit=0]
+$ cd runs/bs && printf "&DOS\n prefix = 'bn'\n outdir = './tmp'\n fildos = 'dos.dat'\n DeltaE = 0.01\n/\n" > dos_pp.in && mpirun -np 1 dos.x --parallel-np 1 -in dos_pp.in > dos_pp.out 2>&1; tail -6 dos_pp.out; echo ===; head -4 dos.dat; wc -l dos.dat
+--- stdout ---
+   This run was terminated on:  20:25:17   7Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG IEEE_DENORMAL
+===
+#  E (eV)   dos(E)     Int dos(E) EFermi =    5.021 eV
+ -15.166  0.0000E+00  0.0000E+00
+ -15.156  0.8388E-01  0.3251E-03
+ -15.146  0.2506E+00  0.1941E-02
+3924 dos.dat
+
+
+[2026-12-07 20:25:50] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=60s] [wall=0.00s] [exit=0]
+$ cd runs/bs && tail -3 dos.dat
+--- stdout ---
+  24.034  0.3126E-01  0.4000E+02
+  24.044  0.1133E-01  0.4000E+02
+  24.054  0.1305E-02  0.4000E+02
+
+
+[2026-12-07 20:26:02] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.09s] [exit=1]
+$ cd runs/bs && python analyze.py
+--- stderr ---
+Traceback (most recent call last):
+  File "/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/runs/bs/analyze.py", line 5, in <module>
+    data = np.array([[float(x) for x in l.split()] for l in lines[1:] if l.strip()])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape after 1 dimensions. The detected shape was (909,) + inhomogeneous part.
+
+
+[2026-12-07 20:26:11] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.09s] [exit=0]
+$ cd runs/bs && python analyze.py
+--- stdout ---
+nbnd 20 nks 303 eig range -15.166 24.069
+VBM 2.4560 at k=[0.339286 0.56704  0.      ] idx 75
+CBM 6.8360 at k=[0. 0. 0.] idx 0
+indirect gap = 4.3800 eV
+min direct gap = 4.6740 at k=[0.333333 0.57735  0.148745] idx 220
+GAMMA  idx   0 dist 0.00000  Ev 1.0960 Ec 6.8360
+M      idx  36 dist 0.25000  Ev 0.6560 Ec 8.5780
+K      idx  38 dist 0.12202  Ev 0.9180 Ec 8.1880
+A      idx 144 dist 0.35125  Ev 1.0950 Ec 8.0830
+L      idx 180 dist 0.43114  Ev 0.4620 Ec 8.6820
+H      idx 182 dist 0.37185  Ev 0.7400 Ec 8.3110
+path length 13.11676298194929
+VBM nearest label K 0.23378246359573016
+CBM nearest label GAMMA 0.0
+
+
+[2026-12-07 20:26:55] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.11s] [exit=0]
+$ cd runs/bs && python analyze2.py
+--- stdout ---
+nbnd 20 nks 303
+VBM 2.4560 idx 75 kcart=[0.339286 0.56704  0.      ]
+CBM 6.8360 idx 0 kcart=[0. 0. 0.]
+indirect gap 4.3800
+GAMMA  idx   0 kcart [0. 0. 0.]  Ev 1.0960  Ec 6.8360
+GAMMA  idx 132 kcart [0. 0. 0.]  Ev 1.0960  Ec 6.8360
+M      idx  48 kcart [0.5     0.28868 0.     ]  Ev 1.6630  Ec 7.0560
+M      idx 289 kcart [0.5     0.28868 0.     ]  Ev 1.6630  Ec 7.0560
+K      idx  76 kcart [0.33333 0.57735 0.     ]  Ev 2.4510  Ec 7.1420
+K      idx 302 kcart [0.33333 0.57735 0.     ]  Ev 2.4510  Ec 7.1420
+A      idx 144 kcart [0.      0.      0.14874]  Ev 1.0950  Ec 8.0830
+A      idx 276 kcart [0.      0.      0.14874]  Ev 1.0950  Ec 8.0830
+L      idx 192 kcart [0.5     0.28868 0.14874]  Ev 1.5550  Ec 7.2350
+L      idx 277 kcart [0.5     0.28868 0.14874]  Ev 1.5550  Ec 7.2350
+H      idx 220 kcart [0.33333 0.57735 0.14874]  Ev 2.4530  Ec 7.1270
+H      idx 290 kcart [0.33333 0.57735 0.14874]  Ev 2.4530  Ec 7.1270
+bands at idx 75: [-11.519 -11.518  -5.433  -5.415  -4.682  -4.681   2.435   2.456   7.139
+   7.15   13.935  15.441  15.615  16.423  16.508  19.06   19.528  19.655
+  20.101  20.402]
+bands at idx 76 (K): [-11.515 -11.515  -5.425  -5.406  -4.697  -4.697   2.451   2.451   7.142
+   7.142  13.927  15.541  15.542  16.421  16.5    19.111  19.579  19.579
+  20.251  20.251]
+bands at idx 0: [-15.166 -15.129  -3.018  -2.459   1.094   1.094   1.096   1.096   6.836
+  10.111  12.426  13.965  13.965  13.979  13.979  14.783  16.047  16.594
+  18.674  22.964]
+Ev along 70..85: [2.354 2.388 2.416 2.437 2.451 2.456 2.451 2.456 2.451 2.433 2.404 2.362
+ 2.307 2.24  2.162 2.073]
+k along 70..85: [[0.369, 0.5155, 0.0], [0.3631, 0.5258, 0.0], [0.3571, 0.5361, 0.0], [0.3512, 0.5464, 0.0], [0.3452, 0.5567, 0.0], [0.3393, 0.567, 0.0], [0.3333, 0.5774, 0.0], [0.3274, 0.567, 0.0], [0.3214, 0.5567, 0.0], [0.3155, 0.5464, 0.0], [0.3095, 0.5361, 0.0], [0.3036, 0.5258, 0.0], [0.2976, 0.5155, 0.0], [0.2917, 0.5052, 0.0], [0.2857, 0.4949, 0.0], [0.2798, 0.4846, 0.0]]
+
+
+[2026-12-07 20:27:35] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.08s] [exit=0]
+$ cd runs/bs && python -c "
+import numpy as np
+lines=[l for l in open('bands.dat').read().split(chr(10))]
+body=[l for l in lines[1:] if l.strip()]
+for i in [74,75,76,77]:
+    print(i, body[i*3].strip(), '|', body[i*3+1].strip(), '|', body[i*3+2].strip())
+"
+--- stdout ---
+74 0.345238  0.556731  0.000000 | -11.528  -11.526   -5.458   -5.441   -4.635   -4.634    2.411    2.451    7.142    7.166 | 13.957   15.334   15.645   16.423   16.533   18.913   19.524   19.739   19.958   20.472
+75 0.339286  0.567040  0.000000 | -11.519  -11.518   -5.433   -5.415   -4.682   -4.681    2.435    2.456    7.139    7.150 | 13.935   15.441   15.615   16.423   16.508   19.060   19.528   19.655   20.101   20.402
+76 0.333333  0.577350  0.000000 | -11.515  -11.515   -5.425   -5.406   -4.697   -4.697    2.451    2.451    7.142    7.142 | 13.927   15.541   15.542   16.421   16.500   19.111   19.579   19.579   20.251   20.251
+77 0.327381  0.567040  0.000000 | -11.519  -11.518   -5.432   -5.414   -4.682   -4.682    2.435    2.456    7.140    7.150 | 13.934   15.423   15.634   16.425   16.508   19.072   19.507   19.658   20.097   20.407
+
+
+[2026-12-07 20:28:13] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.00s] [exit=0]
+$ cd runs/bs; sed -i "s/^ conv_thr = 1.0d-10/ conv_thr = 1.0d-12\n diago_full_acc = .true.\n diago_thr_get = 1.0d-12/" bands_head.in dos_nscf.in; grep -A5 electrons bands_head.in dos_nscf.in
+--- stdout ---
+bands_head.in:&electrons
+bands_head.in- conv_thr = 1.0d-12
+bands_head.in- diago_full_acc = .true.
+bands_head.in- diago_thr_get = 1.0d-12
+bands_head.in- diagonalization = 'david'
+bands_head.in-/
+--
+dos_nscf.in:&electrons
+dos_nscf.in- conv_thr = 1.0d-12
+dos_nscf.in- diago_full_acc = .true.
+dos_nscf.in- diago_thr_get = 1.0d-12
+dos_nscf.in- diagonalization = 'david'
+dos_nscf.in-/
+
+
+[2026-12-07 20:28:38] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.01s] [exit=0]
+$ cd runs/bs; sed -i "/diago_thr_get/d" bands_head.in dos_nscf.in; grep -A4 electrons bands_head.in
+--- stdout ---
+&electrons
+ conv_thr = 1.0d-12
+ diago_full_acc = .true.
+ diagonalization = 'david'
+/
+
+
+[2026-12-07 20:31:23] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=161.83s] [exit=0]
+$ cd runs/bs; cat bands_head.in kpath_block.txt > bands.in; mpirun -np 1 pw.x --parallel-np 1 -in bands.in > bands_out.out 2>&1; grep -a -E "Error|JOB DONE" bands_out.out | head -3
+--- stdout ---
+   JOB DONE.
+
+
+[2026-12-07 20:31:30] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=4.26s] [exit=0]
+$ cd runs/bs; rm -f bands.dat; mpirun -np 1 bands.x --parallel-np 1 -in bands_pp.in > bands_pp.out 2>&1; tail -3 bands_pp.out; python analyze2.py
+--- stdout ---
+   JOB DONE.
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG
+nbnd 20 nks 303
+VBM 2.4560 idx 75 kcart=[0.339286 0.56704  0.      ]
+CBM 6.8360 idx 0 kcart=[0. 0. 0.]
+indirect gap 4.3800
+GAMMA  idx   0 kcart [0. 0. 0.]  Ev 1.0960  Ec 6.8360
+GAMMA  idx 132 kcart [0. 0. 0.]  Ev 1.0960  Ec 6.8360
+M      idx  48 kcart [0.5     0.28868 0.     ]  Ev 1.6630  Ec 7.0560
+M      idx 289 kcart [0.5     0.28868 0.     ]  Ev 1.6630  Ec 7.0560
+K      idx  76 kcart [0.33333 0.57735 0.     ]  Ev 2.4510  Ec 7.1420
+K      idx 302 kcart [0.33333 0.57735 0.     ]  Ev 2.4510  Ec 7.1420
+A      idx 144 kcart [0.      0.      0.14874]  Ev 1.0950  Ec 8.0830
+A      idx 276 kcart [0.      0.      0.14874]  Ev 1.0950  Ec 8.0830
+L      idx 192 kcart [0.5     0.28868 0.14874]  Ev 1.5550  Ec 7.2350
+L      idx 277 kcart [0.5     0.28868 0.14874]  Ev 1.5550  Ec 7.2350
+H      idx 220 kcart [0.33333 0.57735 0.14874]  Ev 2.4530  Ec 7.1270
+H      idx 290 kcart [0.33333 0.57735 0.14874]  Ev 2.4530  Ec 7.1270
+bands at idx 75: [-11.519 -11.518  -5.433  -5.415  -4.682  -4.681   2.435   2.456   7.139
+   7.15   13.935  15.441  15.615  16.423  16.508  19.06   19.528  19.655
+  20.101  20.402]
+bands at idx 76 (K): [-11.515 -11.515  -5.425  -5.406  -4.697  -4.697   2.451   2.451   7.142
+   7.142  13.927  15.541  15.542  16.421  16.5    19.111  19.579  19.579
+  20.251  20.251]
+bands at idx 0: [-15.166 -15.129  -3.018  -2.459   1.094   1.094   1.096   1.096   6.836
+  10.111  12.426  13.965  13.965  13.979  13.979  14.783  16.047  16.594
+  18.674  22.964]
+Ev along 70..85: [2.354 2.388 2.416 2.437 2.451 2.456 2.451 2.456 2.451 2.433 2.404 2.362
+ 2.307 2.24  2.162 2.073]
+k along 70..85: [[0.369, 0.5155, 0.0], [0.3631, 0.5258, 0.0], [0.3571, 0.5361, 0.0], [0.3512, 0.5464, 0.0], [0.3452, 0.5567, 0.0], [0.3393, 0.567, 0.0], [0.3333, 0.5774, 0.0], [0.3274, 0.567, 0.0], [0.3214, 0.5567, 0.0], [0.3155, 0.5464, 0.0], [0.3095, 0.5361, 0.0], [0.3036, 0.5258, 0.0], [0.2976, 0.5155, 0.0], [0.2917, 0.5052, 0.0], [0.2857, 0.4949, 0.0], [0.2798, 0.4846, 0.0]]
+
+
+[2026-12-07 20:35:10] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=3000s] [wall=211.01s] [exit=0]
+$ cd runs/bs; mpirun -np 1 pw.x --parallel-np 1 -in dos_nscf.in > nscf_dos_out.out 2>&1; grep -a -E "Error|JOB DONE|number of k points|Fermi" nscf_dos_out.out | head
+--- stdout ---
+     number of k points=   305 (tetrahedron method)
+     the Fermi energy is     5.0206 ev
+   JOB DONE.
+
+
+[2026-12-07 20:35:19] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.09s] [exit=1]
+$ cd runs/bs; python parse_dos_nscf.py
+--- stdout ---
+parsed (0,)
+
+--- stderr ---
+Traceback (most recent call last):
+  File "/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/runs/bs/parse_dos_nscf.py", line 30, in <module>
+    iv = int(np.argmax(E[:, occ - 1])); ic = int(np.argmin(E[:, occ]))
+                       ~^^^^^^^^^^^^
+IndexError: too many indices for array: array is 1-dimensional, but 2 were indexed
+
+
+[2026-12-07 20:35:26] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.00s] [exit=1]
+$ cd runs/bs; grep -a -c "bands (ev)" nscf_dos_out.out; grep -a -m2 "k =" nscf_dos_out.out
+--- stdout ---
+0
+
+
+[2026-12-07 20:36:01] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.01s] [exit=0]
+$ cd runs/bs; cp dos_nscf.in dos_nscf_v.in; sed -i "s| outdir = './tmp'| outdir = './tmp'\n verbosity = 'high'|" dos_nscf_v.in; head -20 dos_nscf_v.in
+--- stdout ---
+&control
+ calculation = 'nscf'
+ prefix = 'bn'
+ outdir = './tmp'
+ verbosity = 'high'
+ pseudo_dir = '../../pseudos'
+/
+&system
+ ibrav = 0
+ nat = 4
+ ntyp = 2
+ ecutwfc = 60.0
+ ecutrho = 600.0
+ occupations = 'tetrahedra'
+ nbnd = 20
+/
+&electrons
+ conv_thr = 1.0d-12
+ diago_full_acc = .true.
+ diagonalization = 'david'
+
+
+[2026-12-07 20:40:01] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=3000s] [wall=235.78s] [exit=1]
+$ cd runs/bs; mpirun -np 1 pw.x --parallel-np 1 -in dos_nscf_v.in > nscf_dos_verbose.txt 2>&1; grep -a -E "Error|JOB DONE|Fermi" nscf_dos_verbose.txt|head -3; python parse_dos_nscf.py
+--- stdout ---
+     the Fermi energy is     5.0206 ev
+   JOB DONE.
+parsed (0,)
+
+--- stderr ---
+Traceback (most recent call last):
+  File "/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/runs/bs/parse_dos_nscf.py", line 30, in <module>
+    iv = int(np.argmax(E[:, occ - 1])); ic = int(np.argmin(E[:, occ]))
+                       ~^^^^^^^^^^^^
+IndexError: too many indices for array: array is 1-dimensional, but 2 were indexed
+
+
+[2026-12-07 20:40:56] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.10s] [exit=1]
+$ cd runs/bs; sed -i "s/nscf_dos_out.out/nscf_dos_verbose.txt/" parse_dos_nscf.py; python parse_dos_nscf.py
+--- stderr ---
+Traceback (most recent call last):
+  File "/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/runs/bs/parse_dos_nscf.py", line 13, in <module>
+    kv = np.array([float(x) for x in p])
+                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir/runs/bs/parse_dos_nscf.py", line 13, in <listcomp>
+    kv = np.array([float(x) for x in p])
+                   ^^^^^^^^
+ValueError: could not convert string to float: '0.0000-0.1487'
+
+
+[2026-12-07 20:40:59] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.04s] [exit=0]
+$ cd runs/bs; grep -a -m2 -A3 "bands (ev)" nscf_dos_verbose.txt | head -10
+--- stdout ---
+          k = 0.0000 0.0000 0.0000 (  2445 PWs)   bands (ev):
+
+   -15.1658 -15.1295  -3.0180  -2.4588   1.0939   1.0940   1.0963   1.0964
+     6.8364  10.1112  12.4258  13.9652  13.9654  13.9787  13.9788  14.7833
+--
+          k = 0.0000 0.0000 0.0372 (  2421 PWs)   bands (ev):
+
+   -15.1644 -15.1308  -2.9987  -2.4825   1.0941   1.0942   1.0962   1.0963
+     6.9217   9.8614  12.6484  13.9658  13.9659  13.9782  13.9783  14.7355
+
+
+[2026-12-07 20:41:11] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.24s] [exit=0]
+$ cd runs/bs; python parse_dos_nscf.py
+--- stdout ---
+parsed (305, 20)
+grid VBM 2.4535 idx 304 k=[ 0.3333  0.5774 -0.1487]
+grid CBM 6.8364 idx 0 k=[0. 0. 0.]
+grid gap 4.3829
+grid min direct gap 4.6738 at k=[ 0.3333  0.5774 -0.1487]
+GAMMA  idx   0 dist 0.0000 Ev 1.0964 Ec 6.8364
+M      idx 270 dist 0.2887 Ev 1.4969 Ec 8.1713
+K      idx 300 dist 0.0001 Ev 2.4507 Ec 7.1415
+A      idx   3 dist 0.0371 Ev 1.0957 Ec 7.5672
+L      idx 273 dist 0.2910 Ev 1.4016 Ec 8.1614
+H      idx 303 dist 0.0371 Ev 2.4531 Ec 7.1294
+top band-8 kpts:
+   2.4535  k=[ 0.3333  0.5774 -0.1487]
+   2.4531  k=[0.3333 0.5774 0.1116]
+   2.4521  k=[0.3333 0.5774 0.0744]
+   2.4511  k=[0.3333 0.5774 0.0372]
+   2.4507  k=[0.3333 0.5774 0.    ]
+   2.4087  k=[0.2917 0.5533 0.    ]
+lowest band-9 kpts:
+   6.8364  k=[0. 0. 0.]
+   6.8973  k=[0.     0.0481 0.    ]
+   6.9217  k=[0.     0.     0.0372]
+   6.9822  k=[0.     0.0481 0.0372]
+   7.0163  k=[0.0417 0.0722 0.    ]
+   7.0562  k=[ 0.     -0.5774  0.    ]
+
+
+[2026-12-07 20:41:28] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [BLOCKED by guard]
+$ cd runs/bs; python -c "
+exec(open('parse_dos_nscf.py').read().split('ks = np.array(ks)')[0])
+ks=np.array(ks)
+import numpy as np
+print(ks.shape)
+sel=[k for k in ks if abs(k[0]-0.5)<1e-6]
+print('kx=0.5 count',len(sel)); print(np.round(np.array(sel),4)[:20])
+print('unique kz:',np.round(np.unique(ks[:,2]),4))
+"
+--- blocked ---
+python 内容含危险模式：exec(
+
+[2026-12-07 20:41:49] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.25s] [exit=0]
+$ cd runs/bs; python inspect_k.py
+--- stdout ---
+(305, 3)
+kx=0.5 count 0
+[]
+unique kx: [0.     0.0417 0.0833 0.125  0.1667 0.2083 0.25   0.2917 0.3333]
+unique kz: [-0.1487  0.      0.0372  0.0744  0.1116]
+
+
+[2026-12-07 20:54:16] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=691.41s] [exit=0]
+$ cd runs/bs; sed -i '0,/^4$/s/^4$/5/' fine.in; sed -n '25,35p' fine.in; mpirun -np 1 pw.x --parallel-np 1 -in fine.in > fine.out 2>&1; grep -a -E "Error|JOB DONE|number of k" fine.out|head -3
+--- stdout ---
+ N 14.0067 N.upf
+CELL_PARAMETERS angstrom
+ 2.511395451   0.000000000   0.000000000
+ -1.2556977255 2.1749322646  0.000000000
+ 0.000000000   0.000000000   8.441950471
+ATOMIC_POSITIONS crystal
+ B 0.333333 0.666667 0.250000
+ B 0.666667 0.333333 0.750000
+ N 0.333333 0.666667 0.750000
+ N 0.666667 0.333333 0.250000
+K_POINTS crystal_b
+     Max number of k-points (npk) =  40000
+     number of k points=   352  Marzari-Vanderbilt smearing, width (Ry)=  0.0100
+   JOB DONE.
+
+
+[2026-12-07 20:54:38] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=600s] [wall=5.40s] [exit=0]
+$ cd runs/bs; printf "&BANDS\n prefix='bn'\n outdir='./tmp'\n filband='fine.dat'\n lsym=.false.\n/\n" > fine_pp.in; mpirun -np 1 bands.x --parallel-np 1 -in fine_pp.in > fine_pp.out 2>&1; tail -2 fine_pp.out
+--- stdout ---
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG
+
+
+[2026-12-07 20:55:08] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.10s] [exit=0]
+$ cd runs/bs; python analyze_fine.py
+--- stdout ---
+nks 352
+fine VBM 2.4560 idx 157 kcart=[0.327083 0.566525 0.      ]
+fine CBM 6.8360 idx 0 kcart=[0. 0. 0.]
+fine gap 4.3800
+top 10 band-8:
+  2.4560 k=[0.3406 0.5647 0.    ]
+  2.4560 k=[0.3292 0.5701 0.    ]
+  2.4560 k=[0.3271 0.5665 0.    ]
+  2.4560 k=[0.3396 0.5665 0.    ]
+  2.4560 k=[0.3385 0.5683 0.    ]
+  2.4550 k=[0.3375 0.5701 0.    ]
+  2.4550 k=[0.3365 0.5719 0.    ]
+  2.4550 k=[0.325  0.5629 0.    ]
+  2.4550 k=[0.3417 0.5629 0.    ]
+  2.4540 k=[0.3312 0.5737 0.    ]
+idx   0  kcry-on-line? E7 1.0960 E8 1.0960 E9 6.8360  k=[0. 0. 0.]
+idx  20  kcry-on-line? E7 0.8940 E8 0.8960 E9 7.0160  k=[0.0417 0.0722 0.    ]
+idx  40  kcry-on-line? E7 0.3300 E8 0.3330 E9 7.5240  k=[0.0833 0.1443 0.    ]
+idx  60  kcry-on-line? E7 -0.4990 E8 -0.4940 E9 8.3250  k=[0.125  0.2165 0.    ]
+idx  80  kcry-on-line? E7 -0.9370 E8 -0.4720 E9 9.4110  k=[0.1667 0.2887 0.    ]
+idx 100  kcry-on-line? E7 0.1090 E8 0.5080 E9 9.2320  k=[0.2083 0.3608 0.    ]
+idx 120  kcry-on-line? E7 1.1950 E8 1.4970 E9 8.1710  k=[0.25  0.433 0.   ]
+idx 140  kcry-on-line? E7 2.0800 E8 2.2400 E9 7.3670  k=[0.2917 0.5052 0.    ]
+idx 160  kcry-on-line? E7 2.4510 E8 2.4510 E9 7.1420  k=[0.3333 0.5774 0.    ]
+idx 180  kcry-on-line? E7 2.3610 E8 2.4270 E9 7.1520  k=[0.3542 0.5413 0.    ]
+idx 200  kcry-on-line? E7 2.2000 E8 2.3160 E9 7.1810  k=[0.375  0.5052 0.    ]
+idx 220  kcry-on-line? E7 2.0120 E8 2.1640 E9 7.1910  k=[0.3958 0.4691 0.    ]
+idx 240  kcry-on-line? E7 1.8270 E8 2.0050 E9 7.1720  k=[0.4167 0.433  0.    ]
+idx 260  kcry-on-line? E7 1.6690 E8 1.8640 E9 7.1350  k=[0.4375 0.3969 0.    ]
+idx 280  kcry-on-line? E7 1.5480 E8 1.7550 E9 7.0960  k=[0.4583 0.3608 0.    ]
+idx 300  kcry-on-line? E7 1.4730 E8 1.6870 E9 7.0670  k=[0.4792 0.3248 0.    ]
+idx 320  kcry-on-line? E7 1.4480 E8 1.6630 E9 7.0560  k=[0.5    0.2887 0.    ]
+idx 340  kcry-on-line? E7 2.4530 E8 2.4530 E9 7.1320  k=[0.3333 0.5774 0.0942]
+
+
+[2026-12-07 20:55:45] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=2.70s] [exit=0]
+$ cd runs/bs; python mkprobe.py; head -3 probe_kpts.txt; head -26 bands_head.in > probe_head.in; sed -i "s/ calculation = 'bands'/ calculation = 'bands'\n verbosity = 'high'/" probe_head.in; cat probe_head.in probe_kpts.txt > probe.in; mpirun -np 1 pw.x --parallel-np 1 -in probe.in > probe.out 2>&1; grep -a -E "Error|JOB DONE|number of k" probe.out | head -3
+--- stdout ---
+150
+K_POINTS crystal
+150
+0.30333333 0.30333333 0.00000000 1.0
+Error termination. Backtrace:
+
+
+[2026-12-07 20:55:59] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.04s] [exit=0]
+$ cd runs/bs; tail -25 probe.out
+--- stdout ---
+     Number of MPI processes:                 1
+     Threads/MPI process:                     2
+
+     MPI processes distributed on     1 nodes
+     81551 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from probe.in
+At line 1131 of file /home/conda/feedstock_root/build_artifacts/bld/rattler-build_qe_1766174292/work/Modules/read_cards.f90
+Fortran runtime error: Bad real number in item 1 of list input
+
+Error termination. Backtrace:
+#0  0x7eff37ce578a in read_real
+	at ../../../libgfortran/io/list_read.c:2252
+#1  0x7eff37ce6e45 in list_formatted_read_scalar
+	at ../../../libgfortran/io/list_read.c:2411
+#2  0x55d2dfe4b255 in ???
+#3  0x55d2dfd8536e in ???
+#4  0x55d2dfa153bf in ???
+#5  0x55d2dfa150d0 in ???
+#6  0x7eff37629d8f in __libc_start_call_main
+	at ../sysdeps/nptl/libc_start_call_main.h:58
+#7  0x7eff37629e3f in __libc_start_main_impl
+	at ../csu/libc-start.c:392
+#8  0x55d2dfa15100 in ???
+#9  0xffffffffffffffff in ???
+
+
+[2026-12-07 20:56:08] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.05s] [exit=0]
+$ cd runs/bs; wc -l bands_head.in probe_head.in
+--- stdout ---
+  34 bands_head.in
+  27 probe_head.in
+  61 总计
+
+
+[2026-12-07 20:56:18] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.00s] [exit=0]
+$ cd runs/bs && head -34 bands_head.in > probe_head.in && tail -2 probe_head.in
+--- stdout ---
+ N 0.333333 0.666667 0.750000
+ N 0.666667 0.333333 0.250000
+
+
+[2026-12-07 21:10:24] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=2400s] [wall=843.21s] [exit=0]
+$ cd runs/bs && cat probe_head.in probe_kpts.txt > probe.in && mpirun -np 1 pw.x --parallel-np 1 -in probe.in > probe.out 2>&1; grep -a -E "Error|JOB DONE|number of k" probe.out | head -3
+--- stdout ---
+     Max number of k-points (npk) =  40000
+     number of k points=   150  Marzari-Vanderbilt smearing, width (Ry)=  0.0100
+   JOB DONE.
+
+
+[2026-12-07 21:10:31] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=120s] [wall=0.00s] [exit=1]
+$ cd runs/bs && grep -a -c "bands (ev)" probe.out
+--- stdout ---
+0
+
+
+[2026-12-07 21:10:44] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=600s] [wall=3.79s] [exit=0]
+$ cd runs/bs && printf "&BANDS\n prefix='bn'\n outdir='./tmp'\n filband='probe.dat'\n lsym=.false.\n/\n" > probe_pp.in && mpirun -np 1 bands.x --parallel-np 1 -in probe_pp.in > probe_pp.out 2>&1; head -1 probe.dat
+--- stdout ---
+ &plot nbnd=  20, nks=   150 /
+
+
+[2026-12-07 21:11:00] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.09s] [exit=0]
+$ cd runs/bs; python3 analyze_probe.py
+--- stdout ---
+probe VBM 2.4550 idx 7 kcry=[0.318333 0.56869  0.      ]
+probe CBM 7.1270 idx 137 kcry=[0.333333 0.57735  0.148745]
+probe gap 4.6720
+top 12 band-8 points:
+  2.4550  kcry=[0.3333 0.5947 0.    ]  (du,dv,dw)=-0.0000,0.2613,0.0000
+  2.4550  kcry=[0.3333 0.56   0.    ]  (du,dv,dw)=-0.0000,0.2267,0.0000
+  2.4550  kcry=[0.3483 0.586  0.    ]  (du,dv,dw)=0.0150,0.2527,0.0000
+  2.4550  kcry=[0.3483 0.5687 0.    ]  (du,dv,dw)=0.0150,0.2354,0.0000
+  2.4550  kcry=[0.3183 0.586  0.    ]  (du,dv,dw)=-0.0150,0.2527,0.0000
+  2.4550  kcry=[0.3183 0.5687 0.    ]  (du,dv,dw)=-0.0150,0.2354,0.0000
+  2.4540  kcry=[0.3333 0.5947 0.0297]  (du,dv,dw)=-0.0000,0.2613,0.0297
+  2.4540  kcry=[0.3333 0.56   0.0297]  (du,dv,dw)=-0.0000,0.2267,0.0297
+  2.4540  kcry=[0.3183 0.586  0.0297]  (du,dv,dw)=-0.0150,0.2527,0.0297
+  2.4540  kcry=[0.3183 0.5687 0.0297]  (du,dv,dw)=-0.0150,0.2354,0.0297
+  2.4540  kcry=[0.3483 0.586  0.0297]  (du,dv,dw)=0.0150,0.2527,0.0297
+  2.4540  kcry=[0.3483 0.5687 0.0297]  (du,dv,dw)=0.0150,0.2354,0.0297
+w=0.00  max 2.4550  min 2.3600  center 2.4510
+w=0.10  max 2.4540  min 2.3570  center 2.4510
+w=0.20  max 2.4530  min 2.3500  center 2.4520
+w=0.30  max 2.4530  min 2.3370  center 2.4530
+w=0.40  max 2.4530  min 2.3220  center 2.4530
+w=0.50  max 2.4530  min 2.3040  center 2.4530
+
+
+[2026-12-07 21:12:48] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.09s] [exit=0]
+$ cd /root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir && python3 -c "
+import seekpath, inspect, numpy as np
+print(inspect.signature(seekpath.get_explicit_k_path))
+print(seekpath.get_explicit_k_path.__doc__[:1500])
+"
+--- stdout ---
+(structure, with_time_reversal=True, reference_distance=0.025, recipe='hpkot', threshold=1e-07, symprec=1e-05, angle_tolerance=-1.0)
+
+    Return the kpoint path for band structure (in scaled and absolute
+    coordinates), given a crystal structure,
+    using the paths proposed in the various publications (see description
+    of the 'recipe' input parameter).
+    Note that the k-path typically refers to a different unit cell
+    (e.g., the primitive one with some transformation matrix to comply with
+    the conventions in the case of the HPKOT paper). So, one should use the
+    crystal cell provided in output for all calculations, rather than the
+    input 'structure'.
+
+    If you use this module, please cite the paper of the corresponding
+    recipe (see parameter below).
+
+    :param structure: The crystal structure for which we want to obtain
+        the suggested path. It should be a tuple in the format
+        accepted by spglib: (cell, positions, numbers), where
+        (if N is the number of atoms):
+
+        - ``cell`` is a :math:`3 \times 3` list of floats (``cell[0]`` is the first lattice
+          vector, ...)
+        - ``positions`` is a :math:`N \times 3` list of floats with the atomic coordinates
+          in scaled coordinates (i.e., w.r.t. the cell vectors)
+        - ``numbers`` is a length-:math:`N` list with integers identifying uniquely
+          the atoms in the cell (e.g., the Z number of the atom, but
+          any other positive non-zero integer will work - e.g. if you
+          want to distinguish two Carbon atoms, you can set one number
+          to 6 and the other to 1006)
+
+    :para
+
+
+[2026-12-07 21:13:01] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.14s] [exit=0]
+$ cd /root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir && python3 explicit_path.py
+--- stdout ---
+{'point_coords': {'GAMMA': [0.0, 0.0, 0.0], 'A': [0.0, 0.0, 0.5], 'K': [0.3333333333333333, 0.3333333333333333, 0.0], 'H': [0.3333333333333333, 0.3333333333333333, 0.5], 'H_2': [0.3333333333333333, 0.3333333333333333, -0.5], 'M': [0.5, 0.0, 0.0], 'L': [0.5, 0.0, 0.5]}, 'has_inversion_symmetry': True, 'augmented_path': False, 'bravais_lattice': 'hP', 'bravais_lattice_extended': 'hP2', 'volume_original_wrt_conv': np.float64(1.0), 'volume_original_wrt_prim': np.float64(1.0), 'spacegroup_number': 194, 'spacegroup_international': 'P6_3/mmc'}
+n kpts 348
+labels sample ['GAMMA', '', '', '', ''] ... ['', '', '', '', 'K']
+Counter({'': 336, 'GAMMA': 2, 'M': 2, 'K': 2, 'A': 2, 'L': 2, 'H': 2})
+idx 88 label K dist 0.0000  krel [0.3333 0.3333 0.    ]  kabs [0.834  1.4445 0.    ]
+idx 347 label K dist 0.0000  krel [0.3333 0.3333 0.    ]  kabs [0.834  1.4445 0.    ]
+idx 89 label  dist 0.0073  krel [0.3282 0.3282 0.    ]  kabs [0.8211 1.4222 0.    ]
+idx 87 label  dist 0.0116  krel [0.3385 0.3229 0.    ]  kabs [0.847  1.4219 0.    ]
+idx 90 label  dist 0.0145  krel [0.3231 0.3231 0.    ]  kabs [0.8083 1.4    0.    ]
+idx 91 label  dist 0.0218  krel [0.3179 0.3179 0.    ]  kabs [0.7955 1.3778 0.    ]
+idx 86 label  dist 0.0233  krel [0.3438 0.3125 0.    ]  kabs [0.86   1.3993 0.    ]
+idx 92 label  dist 0.0290  krel [0.3128 0.3128 0.    ]  kabs [0.7826 1.3556 0.    ]
+abs k for first 30: [[0.     0.     0.    ]
+ [0.0223 0.0129 0.    ]
+ [0.0447 0.0258 0.    ]
+ [0.067  0.0387 0.    ]
+ [0.0894 0.0516 0.    ]
+ [0.1117 0.0645 0.    ]]
+median spacing (1/A): 0.025793846480996516 min 0.025660206637458164 max 1.4444554029358052
+
+
+[2026-12-07 21:17:28] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=3000s] [wall=241.44s] [exit=0]
+$ cd runs/bs; mpirun -np 1 pw.x --parallel-np 1 -in dos_nscf.in > nscf_dos_out.out 2>&1; grep -a -E "Error|JOB DONE|number of k points|Fermi" nscf_dos_out.out | head
+--- stdout ---
+     number of k points=   305 (tetrahedron method)
+     the Fermi energy is     5.0206 ev
+   JOB DONE.
+
+
+[2026-12-07 21:18:32] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=900s] [wall=46.49s] [exit=0]
+$ cd runs/bs && mpirun -np 1 dos.x --parallel-np 1 -in dos_pp.in > dos_pp.out 2>&1
+
+[2026-12-07 21:18:36] [cwd=/root/dft-bench/runs/deepseek-v4.1-flash-v1/2026-12-07T12-12-12Z_M1_T2_BN_hex_bands_dos/workdir] [timeout=300s] [wall=0.01s] [exit=0]
+$ cd runs/bs; tail -2 dos_pp.out; head -2 dos.dat; tail -1 dos.dat; wc -l dos.dat; ls -la scf.out bands_out.out bands.dat dos.dat nscf_dos_out.out
+--- stdout ---
+=------------------------------------------------------------------------------=
+Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG IEEE_DENORMAL
+#  E (eV)   dos(E)     Int dos(E) EFermi =    5.021 eV
+ -15.166  0.0000E+00  0.0000E+00
+  24.054  0.1305E-02  0.4000E+02
+3924 dos.dat
+-rw-r--r-- 1 root root  67600 12月  7 20:31 bands.dat
+-rw-r--r-- 1 root root   7577 12月  7 20:31 bands_out.out
+-rw-r--r-- 1 root root 129514 12月  7 21:18 dos.dat
+-rw-r--r-- 1 root root   7601 12月  7 21:17 nscf_dos_out.out
+-rw-r--r-- 1 root root  35919 12月  7 20:14 scf.out
+
+
